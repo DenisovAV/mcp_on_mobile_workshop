@@ -1,0 +1,7 @@
+app/build/
+app/.dart_tool/
+app/ios/Pods/
+app/ios/.symlinks/
+app/android/.gradle/
+*.iml
+.DS_Store
