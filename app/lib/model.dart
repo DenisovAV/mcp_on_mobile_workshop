@@ -1,0 +1,42 @@
+import 'package:flutter_gemma/flutter_gemma.dart';
+
+/// Gemma 4 E2B — 2.4 GB, apache-2.0, native function-call tokens.
+const gemma4E2BUrl =
+    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/'
+    'resolve/main/gemma-4-E2B-it.litertlm';
+
+/// The context window. **Never drop below 1024:** every `.litertlm` bakes
+/// `kv_cache_max_len = 1024`, and a smaller value underflows the native
+/// KV-cache resize, killing generation with a cryptic
+/// `DYNAMIC_UPDATE_SLICE` / `executor.cc:734` error.
+const workshopMaxTokens = 4096;
+
+/// Return the active model, installing it first if this device has none.
+///
+/// The 2.4 GB download is a **prerequisite, never a live step** — attendees run
+/// it at home. On the demo device this returns immediately.
+///
+/// [supportImage] is required for the camera turn: it must be set here, on the
+/// model, as well as on the session.
+Future<InferenceModel> loadOrInstallModel({
+  void Function(int percent)? onProgress,
+  bool supportImage = true,
+}) async {
+  try {
+    return await FlutterGemma.getActiveModel(
+      maxTokens: workshopMaxTokens,
+      supportImage: supportImage,
+    );
+  } on StateError {
+    // No active model on this device yet — first run.
+    await FlutterGemma.installModel(
+      modelType: ModelType.gemma4,
+      fileType: ModelFileType.litertlm,
+    ).fromNetwork(gemma4E2BUrl).withProgress(onProgress ?? (_) {}).install();
+
+    return FlutterGemma.getActiveModel(
+      maxTokens: workshopMaxTokens,
+      supportImage: supportImage,
+    );
+  }
+}
