@@ -41,7 +41,12 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     });
     try {
       final model = await loadOrInstallModel(
-        onProgress: (p) => setState(() => status = 'Downloading model… $p%'),
+        // The install is a multi-minute, multi-gigabyte download; the callback
+        // can easily outlive this widget, so it must never setState blindly.
+        onProgress: (p) {
+          if (!mounted) return;
+          setState(() => status = 'Downloading model… $p%');
+        },
       );
       final built = await AgentSession.fromModel(
         model,

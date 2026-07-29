@@ -57,6 +57,21 @@ void main() {
     expect(log.entries.last.method, '(response)');
   });
 
+  test('labels an empty body instead of rendering a blank frame', () async {
+    final log = WireLog();
+    final inner = MockClient((request) async => http.Response('', 202));
+    final client = LoggingHttpClient(inner: inner, log: log);
+
+    await client.post(
+      Uri.parse('http://example.test/mcp'),
+      body: '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    );
+
+    // A 202 with no body is spec-legal; on a projector a blank gap reads as a
+    // broken pane rather than as a real frame.
+    expect(log.entries.last.body, '(empty body)');
+  });
+
   test('survives a non-JSON body such as an SSE frame', () async {
     final log = WireLog();
     final inner = MockClient(

@@ -74,6 +74,10 @@ class LoggingHttpClient extends http.BaseClient {
   }
 
   String _pretty(String body) {
+    // A spec-legal empty body (e.g. the 202 answering
+    // `notifications/initialized`) would otherwise render as a blank gap on the
+    // projector, which reads as a broken pane rather than as a real frame.
+    if (body.trim().isEmpty) return '(empty body)';
     try {
       return const JsonEncoder.withIndent('  ').convert(jsonDecode(body));
     } on FormatException {
