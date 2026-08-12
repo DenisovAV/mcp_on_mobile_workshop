@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
+import 'mcp.dart';
 import 'model.dart';
 import 'wire/wire_log.dart';
 import 'wire/wire_pane.dart';
@@ -19,9 +20,18 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   /// in the live block; empty until then, which is itself the point.
   final WireLog wireLog = WireLog();
 
-  /// The tool catalogue. Deliberately **empty** in the starter — filling it is
-  /// what the workshop does live.
+  /// The tool catalogue. Half of it is filled from local assets, half from a
+  /// remote MCP server — and by the time the model reads it, the two halves are
+  /// indistinguishable.
   final SkillRegistry registry = SkillRegistry();
+
+  /// The remote MCP server. Point this at the ngrok URL before the session.
+  static const String mcpUrl = String.fromEnvironment(
+    'MCP_URL',
+    defaultValue: 'http://localhost:3000/mcp',
+  );
+
+  bool mcpConnected = false;
 
   AgentSession? session;
   String status = '';
@@ -48,6 +58,12 @@ class WorkshopScreenState extends State<WorkshopScreen> {
           setState(() => status = 'Downloading model… $p%');
         },
       );
+      // The local half of the registry: one device skill, from bundled assets.
+      final local = await AssetSkillSource(
+        names: const ['create-calendar-event'],
+      ).load();
+      registry.addAll(local, selected: true);
+
       final built = await AgentSession.fromModel(
         model,
         registry: registry,
@@ -71,9 +87,33 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     }
   }
 
+  /// Step 2, live: connect the remote server and merge its tools into the same
+  /// registry the local skill already sits in.
+  Future<void> connectMcp() async {
+    setState(() => status = 'Connecting to $mcpUrl…');
+    try {
+      final remote = await connectMcpServer(mcpUrl, wireLog);
+      registry.addAll(remote, selected: true);
+      if (!mounted) return;
+      setState(() {
+        mcpConnected = true;
+        status = '${remote.length} remote tools joined the list';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => status = 'MCP connect failed: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MCP on Mobile')),
+    appBar: AppBar(
+      title: const Text('MCP on Mobile'),
+      actions: [
+        if (session != null && !mcpConnected)
+          TextButton(onPressed: connectMcp, child: const Text('Connect MCP')),
+      ],
+    ),
     body: Column(
       children: [
         Expanded(
