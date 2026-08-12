@@ -39,10 +39,27 @@ Future<List<Skill>> connectMcpServer(String url, WireLog wireLog) async {
     httpClient: LoggingHttpClient(inner: http.Client(), log: wireLog),
   );
 
-  final connected = await client.connect();
+  final McpServerConfig connected;
+  try {
+    connected = await client.connect();
+  } catch (_) {
+    // The handshake failed; nothing will ever use this client, and it owns an
+    // http.Client with a live connection pool. Close it before rethrowing —
+    // otherwise every failed retry on stage leaks one.
+    client.close();
+    rethrow;
+  }
   mcpExecutor.addClient(client);
 
   return connected.tools.map(mcpToolAsSkill).toList();
+}
+
+/// Close every connected client. Called from the screen's dispose so a hot
+/// restart does not leave sockets open against the server.
+void closeMcpClients() {
+  for (final c in mcpExecutor.clients) {
+    c.close();
+  }
 }
 
 /// Turn one [McpTool] into a [Skill] the agent can discover and run.
@@ -55,8 +72,14 @@ Future<List<Skill>> connectMcpServer(String url, WireLog wireLog) async {
 /// That asymmetry is the exhibit. Discovery looks uniform because of the line
 /// below; invocation does not, and cannot.
 Skill mcpToolAsSkill(McpTool tool) {
-  final params = tool.inputSchema['properties'];
-  final required = (tool.inputSchema['required'] as List?)?.cast<String>() ?? const <String>[];
+  // A server can return anything here; a malformed schema must degrade to a
+  // vaguer instruction, never crash the connect.
+  final rawParams = tool.inputSchema['properties'];
+  final params = rawParams is Map ? rawParams : const <dynamic, dynamic>{};
+  final rawRequired = tool.inputSchema['required'];
+  final required = rawRequired is List
+      ? rawRequired.whereType<String>().toList()
+      : const <String>[];
 
   final buffer = StringBuffer()
     ..writeln('# ${tool.name}')
@@ -68,7 +91,7 @@ Skill mcpToolAsSkill(McpTool tool) {
     ..writeln('- toolName: `${tool.name}`')
     ..writeln('- input: a JSON string with these fields:');
 
-  if (params is Map && params.isNotEmpty) {
+  if (params.isNotEmpty) {
     params.forEach((key, value) {
       final spec = value is Map ? value : const {};
       final type = spec['type'] ?? 'string';

@@ -27,6 +27,11 @@ dependencies:
 # conflicts with our path deps. Overriding pins the whole family to the local
 # checkout. Removed together with the path deps before publishing.
 dependency_overrides:
+  # path_provider_android 2.3.x pulls jni + jni_flutter, and jni_flutter 1.0.1
+  # does not compile against jni 1.0.1 ('JObject' isn't a type). Its Dart code
+  # lands in the kernel snapshot on every platform, so it breaks the iOS build
+  # too. 2.2.17 is the last release before the jni dependency.
+  path_provider_android: 2.2.17
   flutter_gemma:
     path: /Users/sashadenisov/Work/flutter_gemma/packages/flutter_gemma
   flutter_gemma_agent:

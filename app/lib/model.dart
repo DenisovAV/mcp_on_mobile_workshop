@@ -16,8 +16,10 @@ const workshopMaxTokens = 4096;
 /// The 2.4 GB download is a **prerequisite, never a live step** — attendees run
 /// it at home. On the demo device this returns immediately.
 ///
-/// [supportImage] is required for the camera turn: it must be set here, on the
-/// model, as well as on the session.
+/// [supportImage] was on for a planned camera turn. It is off by default now:
+/// `AgentSession.ask()` only takes a String, so there is no path for an image
+/// into the loop anyway — and asking the runtime for a vision conversation it
+/// cannot build is a candidate cause of "Failed to create conversation".
 Future<InferenceModel> loadOrInstallModel({
   void Function(int percent)? onProgress,
   bool supportImage = true,

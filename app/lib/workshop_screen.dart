@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
 import 'mcp.dart';
@@ -32,6 +33,7 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   );
 
   bool mcpConnected = false;
+  bool mcpBusy = false;
 
   AgentSession? session;
   String status = '';
@@ -40,6 +42,7 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   @override
   void dispose() {
     session?.close();
+    closeMcpClients();
     wireLog.dispose();
     super.dispose();
   }
@@ -58,16 +61,19 @@ class WorkshopScreenState extends State<WorkshopScreen> {
           setState(() => status = 'Downloading model… $p%');
         },
       );
-      // The local half of the registry: one device skill, from bundled assets.
-      final local = await AssetSkillSource(
-        names: const ['create-calendar-event'],
-      ).load();
-      registry.addAll(local, selected: true);
+      // The local half of the registry: one device skill, from this app's own
+      // assets. It is deliberately named `create_calendar_event` — identical to
+      // the intent it fires — because with the package's hyphenated
+      // `create-calendar-event` the model kept passing the skill name where the
+      // intent name belongs, and the executor rejected it.
+      final md = await rootBundle.loadString(
+        'assets/skills/create_calendar_event/SKILL.md',
+      );
+      registry.add(parseSkillMd(md), selected: true);
 
       final built = await AgentSession.fromModel(
         model,
         registry: registry,
-        supportImage: true, // required for the camera turn
       );
       if (!mounted) {
         await built.close();
@@ -90,30 +96,45 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   /// Step 2, live: connect the remote server and merge its tools into the same
   /// registry the local skill already sits in.
   Future<void> connectMcp() async {
-    setState(() => status = 'Connecting to $mcpUrl…');
+    // The status line lives in the intro screen, which is gone once the chat is
+    // up — so say it where it can actually be seen, and on the console too.
+    void say(String m) {
+      debugPrint('[workshop] $m');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(m)));
+    }
+
+    if (mcpBusy) return; // a double tap would open a second server session
+    setState(() => mcpBusy = true);
+    say('Connecting to $mcpUrl…');
     try {
       final remote = await connectMcpServer(mcpUrl, wireLog);
       registry.addAll(remote, selected: true);
       if (!mounted) return;
-      setState(() {
-        mcpConnected = true;
-        status = '${remote.length} remote tools joined the list';
-      });
+      setState(() => mcpConnected = true);
+      say('${remote.length} remote tools joined the list: '
+          '${remote.map((s) => s.name).join(', ')}');
     } catch (e) {
-      if (!mounted) return;
-      setState(() => status = 'MCP connect failed: $e');
+      say('MCP connect failed: $e');
+    } finally {
+      if (mounted) setState(() => mcpBusy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('MCP on Mobile'),
-      actions: [
-        if (session != null && !mcpConnected)
-          TextButton(onPressed: connectMcp, child: const Text('Connect MCP')),
-      ],
-    ),
+    appBar: AppBar(title: const Text('MCP on Mobile')),
+    floatingActionButton: session == null
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: mcpBusy ? null : connectMcp,
+            icon: Icon(
+              mcpConnected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
+            ),
+            label: Text(mcpConnected ? 'MCP connected' : 'Connect MCP'),
+          ),
     body: Column(
       children: [
         Expanded(

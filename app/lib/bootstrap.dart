@@ -9,6 +9,11 @@ import 'mcp.dart';
 /// [mcpExecutor] is what step 2 adds: without it the model can discover an MCP
 /// tool but has no way to run one.
 Future<void> bootstrapWorkshop() {
+  // The native LiteRT-LM log is dumped at verbose level; the default is info,
+  // so an engine/conversation failure otherwise arrives as a bare exception
+  // with the actual cause filtered out.
+  FlutterGemma.logLevel = GemmaLogLevel.verbose;
+
   return FlutterGemma.initialize(
     inferenceEngines: const [LiteRtLmEngine()],
     skillExecutors: <SkillExecutor>[
