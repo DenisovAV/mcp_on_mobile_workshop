@@ -1,0 +1,184 @@
+/**
+ * A stock MCP server for the "MCP on Mobile" workshop.
+ *
+ * The point of this file is that there is nothing interesting in it. It is the
+ * official TypeScript SDK, the official Streamable HTTP transport, and two
+ * ordinary tools. Nothing here knows or cares that the client is a phone —
+ * which is exactly the argument: in this direction the phone was never the
+ * problem.
+ *
+ *   npm start           # listens on :3000, POST /mcp
+ *   ngrok http 3000     # gives the phone a reachable address
+ */
+import express, { type Request, type Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+
+/** The schedule the device cannot know. Deliberately small and hand-written. */
+const SESSIONS = [
+  {
+    title: 'MCP on Mobile: How Far Have We Come?',
+    speaker: 'Sasha Denisov',
+    room: 'Workshop Room A',
+    startsAt: '2026-08-13T14:00:00+09:00',
+    durationMinutes: 75,
+  },
+  {
+    title: 'Protocol in Depth: The 2026-07-28 Revision',
+    speaker: 'TBA',
+    room: 'Main Hall',
+    startsAt: '2026-08-13T10:00:00+09:00',
+    durationMinutes: 45,
+  },
+  {
+    title: 'Security and Operations for MCP Servers',
+    speaker: 'TBA',
+    room: 'Main Hall',
+    startsAt: '2026-08-14T11:00:00+09:00',
+    durationMinutes: 45,
+  },
+] as const;
+
+function buildServer(): McpServer {
+  const server = new McpServer(
+    { name: 'workshop-schedule', version: '1.0.0' },
+    { capabilities: { tools: {} } },
+  );
+
+  // The tool the demo actually fires: the phone has read a title off a printed
+  // card, and now needs the authoritative schedule behind it.
+  server.registerTool(
+    'find_session',
+    {
+      title: 'Find a conference session',
+      description:
+        'Look up a session at MCP Dev Summit Seoul by its title, or part of it. ' +
+        'Returns the speaker, the room and the exact start time. Use this when ' +
+        'you know a session title but need to know when or where it happens.',
+      inputSchema: {
+        title: z
+          .string()
+          .describe('The session title, or any distinctive part of it.'),
+      },
+    },
+    async ({ title }) => {
+      const needle = title.trim().toLowerCase();
+      const hit =
+        SESSIONS.find((s) => s.title.toLowerCase().includes(needle)) ??
+        SESSIONS.find((s) =>
+          needle.split(/\s+/).some((w) => w.length > 3 && s.title.toLowerCase().includes(w)),
+        );
+
+      if (!hit) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: `No session matches "${title}".` },
+          ],
+        };
+      }
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: [
+              `Title: ${hit.title}`,
+              `Speaker: ${hit.speaker}`,
+              `Room: ${hit.room}`,
+              `Starts at: ${hit.startsAt}`,
+              `Duration: ${hit.durationMinutes} minutes`,
+            ].join('\n'),
+          },
+        ],
+      };
+    },
+  );
+
+  // A second tool so `tools/list` returns a real list rather than one entry.
+  server.registerTool(
+    'list_sessions',
+    {
+      title: 'List conference sessions',
+      description:
+        'List every session at MCP Dev Summit Seoul, with speaker, room and start time.',
+      inputSchema: {},
+    },
+    async () => ({
+      content: [
+        {
+          type: 'text',
+          text: SESSIONS.map(
+            (s) => `${s.startsAt} · ${s.room} · ${s.title} (${s.speaker})`,
+          ).join('\n'),
+        },
+      ],
+    }),
+  );
+
+  return server;
+}
+
+const app = express();
+app.use(express.json());
+
+/** One transport per MCP session, keyed by the id the SDK hands out. */
+const transports = new Map<string, StreamableHTTPServerTransport>();
+
+app.post('/mcp', async (req: Request, res: Response) => {
+  const sessionId = req.headers['mcp-session-id'] as string | undefined;
+  let transport = sessionId ? transports.get(sessionId) : undefined;
+
+  if (!transport) {
+    if (!isInitializeRequest(req.body)) {
+      res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'No valid session. Send initialize first.' },
+        id: null,
+      });
+      return;
+    }
+
+    transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        transports.set(id, transport!);
+        console.log(`[mcp] session ${id} initialized`);
+      },
+    });
+
+    transport.onclose = () => {
+      if (transport!.sessionId) transports.delete(transport!.sessionId);
+    };
+
+    await buildServer().connect(transport);
+  }
+
+  await transport.handleRequest(req, res, req.body);
+});
+
+// GET is the server→client SSE stream; DELETE ends a session. The workshop
+// client is JSON-only and uses neither, but a stock server offers both.
+const bySession = async (req: Request, res: Response) => {
+  const sessionId = req.headers['mcp-session-id'] as string | undefined;
+  const transport = sessionId ? transports.get(sessionId) : undefined;
+  if (!transport) {
+    res.status(400).send('Unknown session');
+    return;
+  }
+  await transport.handleRequest(req, res);
+};
+app.get('/mcp', bySession);
+app.delete('/mcp', bySession);
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, sessions: transports.size });
+});
+
+const port = Number(process.env.PORT ?? 3000);
+app.listen(port, () => {
+  console.log(`[mcp] workshop server on http://localhost:${port}/mcp`);
+});
