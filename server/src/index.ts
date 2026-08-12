@@ -42,6 +42,32 @@ const SESSIONS = [
   },
 ] as const;
 
+/** Conference-local calendar day, so "today" means today in Seoul. */
+const TZ = 'Asia/Seoul';
+
+function localParts(d: Date) {
+  const f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(d);
+  const g = (t: string) => Number(f.find((p) => p.type === t)!.value);
+  return { y: g('year'), m: g('month'), d: g('day'), hour: g('hour') % 24, minute: g('minute') };
+}
+
+/**
+ * Turn an absolute start time into the `day_offset` / `hour` / `minute` shape
+ * the on-device calendar skill accepts. The model must not do this itself.
+ */
+function relativeTo(startsAt: string, now: Date = new Date()) {
+  const a = localParts(now);
+  const b = localParts(new Date(startsAt));
+  const dayOffset = Math.round(
+    (Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000,
+  );
+  return { dayOffset, hour: b.hour, minute: b.minute };
+}
+
 function buildServer(): McpServer {
   const server = new McpServer(
     { name: 'workshop-schedule', version: '1.0.0' },
@@ -81,6 +107,12 @@ function buildServer(): McpServer {
         };
       }
 
+      // The local calendar skill deliberately refuses to do date arithmetic —
+      // it wants day_offset + hour, because a 2B model gets ISO timestamps
+      // wrong. So the server does the arithmetic and hands over the exact
+      // fields the next tool needs. Nothing is left for the model to compute.
+      const { dayOffset, hour, minute } = relativeTo(hit.startsAt);
+
       return {
         content: [
           {
@@ -90,7 +122,10 @@ function buildServer(): McpServer {
               `Speaker: ${hit.speaker}`,
               `Room: ${hit.room}`,
               `Starts at: ${hit.startsAt}`,
-              `Duration: ${hit.durationMinutes} minutes`,
+              `day_offset: ${dayOffset}`,
+              `hour: ${hour}`,
+              `minute: ${minute}`,
+              `duration_minutes: ${hit.durationMinutes}`,
             ].join('\n'),
           },
         ],
