@@ -31,26 +31,39 @@ npm install
 npm start          # listens on :3000, POST /mcp
 ```
 
-**2. Make it reachable from the phone**
+**2. The app — same Wi-Fi**
 
-Same Wi-Fi is enough at a desk — take the Mac's LAN address:
-
-```bash
-ipconfig getifaddr en0        # e.g. 192.168.1.42
-```
-
-Conference networks often block client-to-client traffic. Tunnel instead:
-
-```bash
-ngrok http 3000               # use the https URL it prints
-```
-
-**3. The app**
+Do not look the address up by hand; it changes every time you join a different
+network. Substitute it in the command instead, and the same line keeps working:
 
 ```bash
 cd app
-flutter run --dart-define=MCP_URL=http://<host>:3000/mcp
+flutter run --dart-define=MCP_URL=http://$(ipconfig getifaddr en0):3000/mcp
 ```
+
+`en0` is Wi-Fi on a Mac. If that prints nothing (Ethernet, or an unusual
+interface), find the active one with:
+
+```bash
+ifconfig | grep "inet " | grep -v 127.0.0.1
+```
+
+**3. The app — on a conference network**
+
+Guest Wi-Fi usually blocks client-to-client traffic, so the LAN address will not
+work no matter how correct it is. Tunnel out instead:
+
+```bash
+ngrok http 3000               # then use the https URL it prints
+```
+
+```bash
+cd app
+flutter run --dart-define=MCP_URL=https://<subdomain>.ngrok-free.app/mcp
+```
+
+> A phone whose address changes with every network it joins, reachable only by
+> calling out to a relay — that is the subject of the workshop, arriving early.
 
 Then: **Start agent** → ask something that uses the local skill → **Connect MCP**
 → ask something only the server can answer.
