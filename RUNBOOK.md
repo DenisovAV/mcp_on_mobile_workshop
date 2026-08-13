@@ -18,9 +18,10 @@ cd ~/Work/mcp_on_mobile_workshop/server && npm start
 ```
 Check: `curl -s localhost:3000/health` → `{"ok":true}`
 
-**Terminal 2 — the app:**
+**Terminal 2 — the app.** Run `main`; the `step-*` branches are for showing
+diffs on the projector, not for running (a branch switch costs a ~47 s rebuild):
 ```bash
-cd ~/Work/mcp_on_mobile_workshop/app
+cd ~/Work/mcp_on_mobile_workshop && git checkout main && cd app
 flutter run -d 00008150-0014794E0290C01C \
   --dart-define=MCP_URL=http://$(ipconfig getifaddr en0):3000/mcp
 ```
@@ -117,6 +118,20 @@ Watch the wire pane: the arrows point **inward** for the first time all day.
 reaching your own device — and that is one command away today.
 
 ---
+
+## Showing the code
+
+The phone keeps running `main` the whole time. Show the steps as diffs in a
+second terminal — nothing is rebuilt, nothing can break:
+
+```bash
+git diff step-1 step-2 -- app/lib        # the model, and one local skill
+git diff step-2 step-3 -- app/lib        # a remote MCP server
+git diff step-3 step-4 -- app/lib        # this phone becomes the server
+```
+
+`build()` is byte-identical on all four branches, so each diff is only the
+connection being made. `git log --oneline main` is the four steps in order.
 
 ## Fallbacks
 
