@@ -1,11 +1,16 @@
 ---
 name: create_calendar_event
-description: Create an event in the user's calendar.
+description: Remind the user about something, or put an event in their calendar, at a given date and time.
 ---
 
 # create_calendar_event
 
 ## Instructions
+
+Use this skill whenever the user wants to be **reminded** about something, or
+asks to schedule, book, block out, or add anything to their calendar. "Remind
+me about X", "add X to my calendar", "don't let me miss X" and "schedule X" all
+mean this skill. A reminder and a calendar event are the same thing here.
 
 Call the `run_intent` tool with these exact parameters:
 
