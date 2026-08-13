@@ -5,6 +5,7 @@ import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
 import 'mcp.dart';
 import 'model.dart';
+import 'phone_server.dart';
 import 'wire/wire_log.dart';
 import 'wire/wire_pane.dart';
 
@@ -36,6 +37,31 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   bool mcpConnected = false;
   bool mcpBusy = false;
 
+  /// The other direction of block 3: this phone answering an MCP client
+  /// instead of dialling out to one. Shares [wireLog] so the same pane shows
+  /// a frame *arriving* for the first time.
+  late final PhoneMcpServer phoneServer = PhoneMcpServer(
+    wireLog: wireLog,
+    onCreateCalendarEvent: (title) {
+      // Same "say it where it can be seen" rule as connectMcp's `say` below —
+      // the audience needs to see the phone react at the moment the laptop's
+      // curl returns, not find it three lines down in the wire pane's JSON.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              'Laptop asked this phone to create a calendar event: '
+              '"$title" — opening the calendar…',
+            ),
+          ),
+        );
+    },
+  );
+  bool phoneServerBusy = false;
+
   AgentSession? session;
 
   /// Kept so the session can be rebuilt when the skill list changes.
@@ -47,12 +73,17 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   void dispose() {
     session?.close();
     closeMcpClients();
+    // Fire-and-forget, same as session?.close() above: the widget is already
+    // gone, so nothing awaits this, but the socket must not outlive it.
+    phoneServer.stop();
     wireLog.dispose();
     super.dispose();
   }
 
   Future<void> start() async {
-    if (busy) return; // a double tap would build two native sessions and leak one
+    if (busy) {
+      return; // a double tap would build two native sessions and leak one
+    }
     setState(() {
       busy = true;
       status = 'Loading model…';
@@ -135,8 +166,10 @@ class WorkshopScreenState extends State<WorkshopScreen> {
 
       if (!mounted) return;
       setState(() => mcpConnected = true);
-      say('${remote.length} remote tools now in the same list: '
-          '${remote.map((s) => s.name).join(', ')}');
+      say(
+        '${remote.length} remote tools now in the same list: '
+        '${remote.map((s) => s.name).join(', ')}',
+      );
     } catch (e) {
       say('MCP connect failed: $e');
     } finally {
@@ -144,9 +177,61 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     }
   }
 
+  /// Block 3, live: flip whether this phone is answering an MCP client.
+  /// Deliberately a toggle (unlike [connectMcp]'s one-way button) — a
+  /// presenter re-running the demo needs to bind/unbind the phone's own
+  /// server more than once in a session.
+  Future<void> togglePhoneServer() async {
+    void say(String m) {
+      debugPrint('[workshop] $m');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(m)));
+    }
+
+    if (phoneServerBusy) return; // a double tap would race start()/stop()
+    setState(() => phoneServerBusy = true);
+    try {
+      if (phoneServer.isRunning) {
+        await phoneServer.stop();
+        say('Phone MCP server stopped.');
+      } else {
+        await phoneServer.start();
+        say(
+          phoneServer.url == null
+              ? 'Phone MCP server listening, but no reachable Wi-Fi address '
+                    'was found.'
+              : 'Phone MCP server listening on ${phoneServer.url}',
+        );
+      }
+    } catch (e) {
+      say('Phone MCP server error: $e');
+    } finally {
+      if (mounted) setState(() => phoneServerBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MCP on Mobile')),
+    appBar: AppBar(
+      title: const Text('MCP on Mobile'),
+      actions: [
+        // The mirror-image control to "Connect MCP": that button dials the
+        // phone OUT to a server; this one turns the phone INTO one.
+        IconButton(
+          onPressed: phoneServerBusy ? null : togglePhoneServer,
+          tooltip: phoneServer.isRunning
+              ? 'Stop phone MCP server'
+              : 'Start phone MCP server',
+          icon: Icon(
+            phoneServer.isRunning
+                ? Icons.wifi_tethering
+                : Icons.wifi_tethering_off,
+          ),
+        ),
+      ],
+    ),
     floatingActionButton: session == null
         ? null
         : FloatingActionButton.extended(
@@ -161,12 +246,40 @@ class WorkshopScreenState extends State<WorkshopScreen> {
           ),
     body: Column(
       children: [
+        if (phoneServer.isRunning) _phoneServerBanner(),
         Expanded(
           flex: 3,
           child: session == null ? _intro() : AgentChatView(session: session!),
         ),
         const Divider(height: 1),
         Expanded(flex: 2, child: WirePane(log: wireLog)),
+      ],
+    ),
+  );
+
+  /// The URL a laptop on the same Wi-Fi types into `curl`. Deliberately
+  /// large — read from the back of a room, exactly like the wire pane below
+  /// it is.
+  Widget _phoneServerBanner() => Container(
+    width: double.infinity,
+    color: Colors.teal.shade900,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'This phone is an MCP server:',
+          style: TextStyle(color: Colors.white70, fontSize: 14),
+        ),
+        SelectableText(
+          phoneServer.url ?? 'listening, but no reachable address was found',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 26,
+            fontWeight: FontWeight.bold,
+            fontFamily: 'monospace',
+          ),
+        ),
       ],
     ),
   );

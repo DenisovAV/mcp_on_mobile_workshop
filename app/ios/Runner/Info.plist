@@ -72,5 +72,7 @@
 	<string>Used to add events you ask the agent to create.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Used by the calendar editor's location autocomplete.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Lets a laptop on this network call the MCP server this app hosts.</string>
 </dict>
 </plist>
