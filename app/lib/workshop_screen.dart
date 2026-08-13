@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
+import 'model.dart';
 import 'wire/wire_log.dart';
 import 'wire/wire_pane.dart';
 
@@ -64,10 +66,52 @@ class WorkshopScreenState extends State<WorkshopScreen> {
       ..showSnackBar(SnackBar(content: Text(m)));
   }
 
-  /// Step 2 fills this in: load the model, mount the agent, hand it one skill
-  /// from this app's own assets.
+  /// Step 2: load the model, mount the agent, hand it one skill from this
+  /// app's own assets.
   Future<void> start() async {
-    say('Step 2 wires this up: load the model and mount the agent.');
+    if (busy) {
+      return; // a double tap would build two native sessions and leak one
+    }
+    setState(() {
+      busy = true;
+      status = 'Loading model…';
+    });
+    try {
+      final model = await loadOrInstallModel(
+        // The install is a multi-minute, multi-gigabyte download; the callback
+        // can easily outlive this widget, so it must never setState blindly.
+        onProgress: (p) {
+          if (!mounted) return;
+          setState(() => status = 'Downloading model… $p%');
+        },
+      );
+      // The local half of the registry: one device skill, from this app's own
+      // assets. It is deliberately named `create_calendar_event` — identical to
+      // the intent it fires — because with a hyphenated `create-calendar-event`
+      // the model kept passing the skill name where the intent name belongs,
+      // and the executor rejected it.
+      final md = await rootBundle.loadString(
+        'assets/skills/create_calendar_event/SKILL.md',
+      );
+      registry.add(parseSkillMd(md), selected: true);
+
+      final built = await AgentSession.fromModel(model, registry: registry);
+      if (!mounted) {
+        await built.close();
+        return;
+      }
+      setState(() {
+        session = built;
+        busy = false;
+        status = '';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        status = '$e';
+      });
+    }
   }
 
   /// Step 3 fills this in: dial out to a remote MCP server and merge its tools

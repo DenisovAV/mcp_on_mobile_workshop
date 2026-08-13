@@ -1,37 +1,34 @@
-# Step 1 — the shell
+# Step 2 — connect the model
 
-The layout is finished. Nothing is connected.
+The agent now runs on the device. The wire pane is still empty, and that is the
+point of this step.
 
 ```bash
 cd app && flutter run
 ```
 
-You get the screen the whole workshop runs on:
+**Start agent** → the model loads → ask:
 
-- **chat area** on top — empty, because there is no model yet
-- **wire pane** below — live, and empty. Every JSON-RPC frame that crosses HTTP
-  will land here. The tap is installed before there is anything to tap, and the
-  emptiness through step 2 is a measurement, not an omission.
-- **Start agent** button, **Connect MCP** button, **wifi-tethering** toggle —
-  all three on screen, all three stubbed.
+> Add lunch tomorrow at noon to my calendar
 
-Tap any of them and it tells you which step wires it up.
+The system calendar editor opens. **Look at the wire pane: nothing.** An
+in-process tool call never crosses a transport, so there is nothing to record.
 
-## What is already real
+## What this step added
 
-| File | |
+| | |
 |---|---|
-| `lib/wire/wire_log.dart` | the sink — a `ChangeNotifier` holding frames |
-| `lib/wire/wire_pane.dart` | renders them, readable from the back of a room |
-| `lib/wire/logging_http_client.dart` | an `http.Client` decorator that copies every request and response into the log |
-| `lib/bootstrap.dart` | registers the engine and two verbs: `run_skill`, `run_intent` |
-| `lib/workshop_screen.dart` | the layout, and three stubs |
+| `lib/model.dart` | Gemma 4 E2B — 2.4 GB, apache-2.0. `maxTokens` never below 1024: every `.litertlm` bakes `kv_cache_max_len = 1024` and a smaller value underflows the native KV-cache resize. |
+| `assets/skills/create_calendar_event/SKILL.md` | one skill, as a markdown file with frontmatter — a flat `name: description` line for discovery, full instructions loaded only on demand |
+| `start()` | loads the model, parses the skill, builds the session |
 
-`flutter test` — 3 files, all green.
+The skill is named `create_calendar_event`, identical to the intent it fires.
+With a hyphenated name the model kept passing the *skill* name where the
+*intent* name belongs, and the executor rejected it.
 
 ## Next
 
-`git checkout step-2` — the model, and one skill that lives in this app.
+`git checkout step-3` — a tool that is not on this device.
 
 ## The branches
 
