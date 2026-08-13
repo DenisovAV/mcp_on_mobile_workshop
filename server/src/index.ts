@@ -487,7 +487,36 @@ const STOP = new Set(['the', 'a', 'an', 'for', 'and', 'of', 'on', 'in', 'at', 's
 const tokens = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
 
-/** Character-bigram similarity — tolerant of the typos a small model makes. */
+/**
+ * Edit distance — how many single-character changes turn `a` into `b`.
+ *
+ * This is the gate on what counts as "the same word typed badly", and bigram
+ * overlap cannot do that job: `nonexistent`/`consistent` share 0.63 of their
+ * bigrams while `movile`/`mobile` — an actual typo — share only 0.60. Two
+ * unrelated words can look more alike than a word and its misspelling. Edit
+ * distance separates them cleanly: 1 against 5.
+ */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(
+        prev[j] + 1,
+        row[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+/** Is `q` this word, or a plausible mistyping of it? */
+const isTypoOf = (q: string, t: string) =>
+  q === t || editDistance(q, t) <= Math.min(2, Math.floor(Math.max(q.length, t.length) / 4));
+
+/** Character-bigram similarity — used to rank candidates, never to admit them. */
 function similar(a: string, b: string): number {
   const grams = (s: string) => {
     const g = new Set<string>();
@@ -516,21 +545,63 @@ function bestMatch(query: string) {
 
   let best: (typeof SESSIONS)[number] | undefined;
   let bestScore = 0;
+  let bestHits = 0;
 
   for (const session of SESSIONS) {
     const ts = tokens(session.title);
     let score = 0;
+    let hits = 0;
     for (const q of qs) {
       let local = 0;
-      for (const t of ts) local = Math.max(local, t === q ? 1 : similar(q, t));
-      if (local > 0.5) score += local;
+      for (const t of ts) {
+        if (!isTypoOf(q, t)) continue; // admission is by edit distance…
+        local = Math.max(local, t === q ? 1 : similar(q, t)); // …ranking by overlap
+      }
+      if (local > 0) {
+        score += local;
+        hits++;
+      }
     }
     if (score > bestScore) {
       bestScore = score;
+      bestHits = hits;
       best = session;
     }
   }
-  return bestScore >= 0.55 ? best : undefined;
+
+  // Judge the *average* strength of the words that matched, not their sum.
+  // A sum grows with the length of the query, so a fixed floor let noise
+  // through: "blah blah nonexistent" used to come back as a real session, and
+  // the model then read that answer out loud, which looks like the model
+  // hallucinating when it is the server lying. A lone word has to be nearly
+  // right — "Movile" for "Mobile" scores 0.6 and still counts.
+  const avg = bestHits ? bestScore / bestHits : 0;
+  const confident = bestHits >= 2 ? avg >= 0.65 : avg >= 0.6;
+  return confident ? best : undefined;
+}
+
+/**
+ * The sessions whose titles look most like `query`, best first — ranked by
+ * bigram overlap with no admission gate, because this runs precisely when
+ * nothing cleared the gate and a rough guess still beats silence.
+ */
+function nearest(query: string, n: number) {
+  const qs = tokens(query);
+  const rank = (title: string) => {
+    const ts = tokens(title);
+    let sum = 0;
+    for (const q of qs) {
+      let local = 0;
+      for (const t of ts) local = Math.max(local, similar(q, t));
+      sum += local;
+    }
+    return qs.length ? sum / qs.length : 0;
+  };
+  return [...SESSIONS]
+    .map((s) => ({ s, r: rank(s.title) }))
+    .sort((a, b) => b.r - a.r)
+    .slice(0, n)
+    .map((x) => x.s);
 }
 
 function buildServer(): McpServer {
@@ -567,8 +638,16 @@ function buildServer(): McpServer {
             {
               type: 'text',
               text:
-                `No close match for "${title}". The sessions are:\n` +
-                SESSIONS.map((s) => `- ${s.title}`).join('\n'),
+                // Not the whole programme. All 62 titles is ~1000 tokens, a
+                // quarter of the phone's context window, spent on the one path
+                // where the model is already confused — and a confused model
+                // handed a wall of text returns a fragment or nothing. Five
+                // guesses is what a person would offer, and it fits.
+                `No session matches "${title}". Closest by name:\n` +
+                nearest(title, 5)
+                  .map((s) => `- ${s.title}`)
+                  .join('\n') +
+                '\nIf none of these is right, say so — do not pick one anyway.',
             },
           ],
         };
@@ -609,21 +688,46 @@ function buildServer(): McpServer {
   server.registerTool(
     'list_sessions',
     {
-      title: 'List conference sessions',
+      title: 'What is on next',
       description:
-        'List every session at MCP Dev Summit Seoul, with speaker, room and start time.',
+        'The next few sessions at MCP Dev Summit Seoul, soonest first. Use this ' +
+        'only to browse; to answer about one named session use find_session.',
       inputSchema: {},
     },
-    async () => ({
-      content: [
-        {
-          type: 'text',
-          text: SESSIONS.map(
-            (s) => `${s.startsAt} · ${s.room} · ${s.title} (${s.speaker})`,
-          ).join('\n'),
-        },
-      ],
-    }),
+    async () => {
+      // The whole programme is 62 sessions — about 2000 tokens, half the
+      // context window of the model on the phone. A tool result that large
+      // does not make the answer better; it leaves no room for one, and the
+      // model returns a fragment or nothing at all. So: only what is still
+      // ahead, capped, and trimmed to the three fields a person actually asks
+      // about. The count of what was dropped is stated rather than hidden.
+      const LIMIT = 8;
+      const now = Date.now();
+      const ahead = SESSIONS.filter((s) => Date.parse(s.startsAt) >= now).sort(
+        (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
+      );
+      const upcoming = ahead.length ? ahead : SESSIONS;
+      const shown = upcoming.slice(0, LIMIT);
+      const hidden = upcoming.length - shown.length;
+
+      const line = (s: (typeof SESSIONS)[number]) => {
+        const { dayOffset, hour, minute } = relativeTo(s.startsAt);
+        const hh = `${hour}`.padStart(2, '0');
+        const mm = `${minute}`.padStart(2, '0');
+        return `${dayWord(dayOffset)} ${hh}:${mm} · ${s.room} · ${s.title}`;
+      };
+
+      const text = [
+        ...shown.map(line),
+        hidden > 0
+          ? `\n(${hidden} more later — ask find_session for a specific one.)`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      return { content: [{ type: 'text', text }] };
+    },
   );
 
   return server;
