@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_gemma/flutter_gemma.dart' show InferenceModel;
 import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
 import 'mcp.dart';
@@ -36,6 +37,9 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   bool mcpBusy = false;
 
   AgentSession? session;
+
+  /// Kept so the session can be rebuilt when the skill list changes.
+  InferenceModel? _model;
   String status = '';
   bool busy = false;
 
@@ -48,6 +52,7 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   }
 
   Future<void> start() async {
+    if (busy) return; // a double tap would build two native sessions and leak one
     setState(() {
       busy = true;
       status = 'Loading model…';
@@ -71,10 +76,8 @@ class WorkshopScreenState extends State<WorkshopScreen> {
       );
       registry.add(parseSkillMd(md), selected: true);
 
-      final built = await AgentSession.fromModel(
-        model,
-        registry: registry,
-      );
+      _model = model;
+      final built = await AgentSession.fromModel(model, registry: registry);
       if (!mounted) {
         await built.close();
         return;
@@ -112,9 +115,27 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     try {
       final remote = await connectMcpServer(mcpUrl, wireLog);
       registry.addAll(remote, selected: true);
+
+      // The skill list is baked into the system prompt when the session is
+      // built (AgentSession.fromModel calls registry.discoveryString() once).
+      // Tools added afterwards are invisible to the model — it knows the
+      // `run_mcp` verb exists and will invent a plausible tool name for it.
+      // So the session has to be rebuilt against the new list.
+      final model = _model;
+      if (model != null) {
+        final rebuilt = await AgentSession.fromModel(model, registry: registry);
+        final old = session;
+        if (!mounted) {
+          await rebuilt.close();
+          return;
+        }
+        setState(() => session = rebuilt);
+        await old?.close();
+      }
+
       if (!mounted) return;
       setState(() => mcpConnected = true);
-      say('${remote.length} remote tools joined the list: '
+      say('${remote.length} remote tools now in the same list: '
           '${remote.map((s) => s.name).join(', ')}');
     } catch (e) {
       say('MCP connect failed: $e');
@@ -129,7 +150,10 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     floatingActionButton: session == null
         ? null
         : FloatingActionButton.extended(
-            onPressed: mcpBusy ? null : connectMcp,
+            // A second tap rebuilds the session and silently discards the
+            // model's conversation memory while the transcript on screen
+            // stays intact — so once connected, the button is done.
+            onPressed: (mcpBusy || mcpConnected) ? null : connectMcp,
             icon: Icon(
               mcpConnected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
             ),

@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Used to add events you ask the agent to create.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Used to add events you ask the agent to create.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Used by the calendar editor's location autocomplete.</string>
 </dict>
 </plist>

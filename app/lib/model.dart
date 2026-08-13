@@ -22,7 +22,7 @@ const workshopMaxTokens = 4096;
 /// cannot build is a candidate cause of "Failed to create conversation".
 Future<InferenceModel> loadOrInstallModel({
   void Function(int percent)? onProgress,
-  bool supportImage = true,
+  bool supportImage = false,
 }) async {
   try {
     return await FlutterGemma.getActiveModel(

@@ -10,6 +10,12 @@ import 'wire_log.dart';
 /// `McpClient`**: that class already accepts an injected client for testing,
 /// and we borrow the same seam. Nothing about the MCP layer changes to make
 /// the frames visible.
+/// Nothing in the MCP path sets one, so a venue network that accepts the
+/// connection and then stalls would hang "Connect MCP" forever with no way
+/// back. Every frame goes through here, so one timeout covers connect and
+/// every later tool call.
+const Duration _requestTimeout = Duration(seconds: 8);
+
 class LoggingHttpClient extends http.BaseClient {
   LoggingHttpClient({required this.inner, required this.log});
 
@@ -31,7 +37,7 @@ class LoggingHttpClient extends http.BaseClient {
       ),
     );
 
-    final streamed = await inner.send(request);
+    final streamed = await inner.send(request).timeout(_requestTimeout);
 
     // Buffer so the frame can be both logged and handed on intact — a
     // response stream can only be read once.
