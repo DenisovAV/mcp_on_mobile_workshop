@@ -1,50 +1,59 @@
-# Step 3 — connect a remote MCP server
+# Step 4 — the phone becomes the server
 
-Now half the tool list lives somewhere else, and the model cannot tell.
-
-```bash
-cd server && npm install && npm start        # :3000, POST /mcp
-```
+Every arrow so far pointed out of the device. This one points in.
 
 ```bash
-cd app
-flutter run --dart-define=MCP_URL=http://$(ipconfig getifaddr en0):3000/mcp
+cd app && flutter run
 ```
 
-`en0` is Wi-Fi on a Mac. If that prints nothing, find the live interface with
-`ifconfig | grep "inet " | grep -v 127.0.0.1`. On a conference network, guest
-Wi-Fi usually blocks client-to-client traffic — tunnel out with `ngrok http
-3000` and use the https URL instead.
+Tap the **wifi-tethering** icon in the app bar. Allow the local-network prompt.
+An address appears in a banner across the top.
 
-**Start agent** → **Connect MCP**. Three frames appear in the wire pane:
-`initialize`, `notifications/initialized`, `tools/list`. Then ask:
+Then, from a laptop with the phone on a USB cable:
 
-> When is the MCP on Mobile session?
+```bash
+iproxy 8080:8080 &                     # brew install libimobiledevice
+claude mcp add --transport http phone http://127.0.0.1:8080/mcp
+claude mcp list
+```
 
-A `tools/call` envelope crosses the wire. Then ask for both at once:
+```
+phone   http://127.0.0.1:8080/mcp   ✔ Connected
+```
 
-> Remind me about the MCP on Mobile session
+Sitting in the same list as every other MCP server you have. Ask a real client:
 
-`run_mcp` for the time, `run_intent` for the calendar — and only the first one
-leaves a trace.
+> What OS is my phone running, and how many cores does it have?
+
+No cable? `./call-phone.sh <phone-ip>` drives the same server over Wi-Fi, one
+JSON-RPC frame per keypress. USB is the default because it survives airplane
+mode and cannot be broken by a venue that isolates its Wi-Fi clients.
 
 ## What this step added
 
 | | |
 |---|---|
-| `lib/mcp.dart` | `mcpToolAsSkill()` — **the exhibit.** No `McpTool → Skill` converter exists in the SDK or the agent package. The single flat list the model reads is not a property of the protocol; it is this function. |
-| `lib/bootstrap.dart` | `+ mcpExecutor` — one line. Without it the model can *discover* a remote tool but has no verb that runs one. |
-| `server/` | a stock MCP server, official TypeScript SDK, Streamable HTTP. Deliberately boring: nothing in it knows the client is a phone. |
-| `connectMcp()` | connects, merges the tools into the same registry — then **rebuilds the session** |
+| `lib/phone_server.dart` | `PhoneMcpHandler` — pure JSON-RPC dispatch, no sockets, fully unit-testable. `PhoneMcpServer` — a `dart:io` `HttpServer` bound to `anyIPv4:8080`. Three tools: `get_device_time`, `get_device_info`, `create_calendar_event`. |
+| `togglePhoneServer()` | binds and unbinds. A toggle, not a one-way button — a presenter re-runs this. |
+| `call-phone.sh` | the same conversation from a terminal, paced by keypress |
 
-That rebuild is not optional. `AgentSession.fromModel` calls
-`registry.discoveryString()` once and bakes the result into the system prompt.
-Tools added afterwards are invisible: the model knows the `run_mcp` verb exists
-and will invent a plausible tool name to use it with.
+Inbound frames are logged as `received`, so the wire pane shows arrows pointing
+the other way for the first time.
+
+## What it costs
+
+- **Foreground only.** Background the app and iOS suspends the process. The
+  server disappears with no error on either side.
+- **This network, or this cable.** No discovery, no mDNS, nothing stable to
+  reconnect to. The address changes with every network the phone joins.
+- **No authentication.** MCP *has* an authorization spec — OAuth 2.1, RFC 9728
+  protected-resource metadata — but it is written for a deployed service with a
+  stable HTTPS origin that can publish a well-known document. A phone cannot be
+  one, so this server ships with none. Do not put it on the open internet.
 
 ## Next
 
-`git checkout step-4` — turn the arrows around.
+`git checkout main` — same code, plus the stage runbook.
 
 ## The branches
 

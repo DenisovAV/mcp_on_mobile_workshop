@@ -5,6 +5,7 @@ import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
 import 'mcp.dart';
 import 'model.dart';
+import 'phone_server.dart';
 import 'wire/wire_log.dart';
 import 'wire/wire_pane.dart';
 
@@ -45,6 +46,30 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     defaultValue: 'http://localhost:3000/mcp',
   );
 
+  /// The other direction of step 4: this phone answering an MCP client instead
+  /// of dialling out to one. Shares [wireLog] so the same pane shows a frame
+  /// *arriving* for the first time.
+  late final PhoneMcpServer phoneServer = PhoneMcpServer(
+    wireLog: wireLog,
+    onCreateCalendarEvent: (title) {
+      // Same "say it where it can be seen" rule as [say]: the audience needs to
+      // see the phone react at the moment the laptop's call returns, not find
+      // it three lines down in the wire pane's JSON.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              'Laptop asked this phone to create a calendar event: '
+              '"$title" — opening the calendar…',
+            ),
+          ),
+        );
+    },
+  );
+
   AgentSession? session;
 
   /// Kept so the session can be rebuilt when the skill list changes.
@@ -63,6 +88,9 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   void dispose() {
     session?.close();
     closeMcpClients();
+    // Fire-and-forget, same as session?.close() above: the widget is already
+    // gone, so nothing awaits this, but the socket must not outlive it.
+    phoneServer.stop();
     wireLog.dispose();
     super.dispose();
   }
@@ -174,10 +202,38 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     }
   }
 
-  /// Step 4 fills this in: bind an HTTP server on this device so a laptop can
-  /// call the phone, instead of the phone calling out.
+  /// Step 4: flip whether this phone is answering an MCP client.
+  ///
+  /// Deliberately a toggle, unlike [connectMcp]'s one-way button — a presenter
+  /// re-running the demo needs to bind and unbind the phone's own server more
+  /// than once in a session.
   Future<void> togglePhoneServer() async {
-    say('Step 4 wires this up: this phone becomes the server.');
+    if (phoneServerBusy) return; // a double tap would race start()/stop()
+    setState(() => phoneServerBusy = true);
+    try {
+      if (phoneServer.isRunning) {
+        await phoneServer.stop();
+        say('Phone MCP server stopped.');
+      } else {
+        await phoneServer.start();
+        say(
+          phoneServer.url == null
+              ? 'Phone MCP server listening, but no reachable address was '
+                    'found.'
+              : 'Phone MCP server listening on ${phoneServer.url}',
+        );
+      }
+    } catch (e) {
+      say('Phone MCP server error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          phoneServerBusy = false;
+          phoneServerRunning = phoneServer.isRunning;
+          phoneServerUrl = phoneServer.url;
+        });
+      }
+    }
   }
 
   @override
