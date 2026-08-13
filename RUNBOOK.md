@@ -18,17 +18,27 @@ cd ~/Work/mcp_on_mobile_workshop/server && npm start
 ```
 Check: `curl -s localhost:3000/health` → `{"ok":true}`
 
-**Terminal 2 — the app.** Run `main`; the `step-*` branches are for showing
+**Terminal 2 — the tunnel.** Do not skip this and do not restart it: on the
+free tier the URL changes every launch, and changing it means rebuilding the
+app. A LAN address is *not* an acceptable substitute — twice today the phone
+and the laptop ended up on networks that could not see each other, and a guest
+network isolates clients even when the subnet matches.
+```bash
+ngrok http 3000
+```
+Copy the https URL it prints.
+
+**Terminal 3 — the app.** Run `main`; the `step-*` branches are for showing
 diffs on the projector, not for running (a branch switch costs a ~47 s rebuild):
 ```bash
 cd ~/Work/mcp_on_mobile_workshop && git checkout main && cd app
 flutter run -d 00008150-0014794E0290C01C \
-  --dart-define=MCP_URL=http://$(ipconfig getifaddr en0):3000/mcp
+  --dart-define=MCP_URL=https://<subdomain>.ngrok-free.dev/mcp
 ```
 Tap **Start agent**, wait for the chat to appear, then ask one throwaway
 question so the model is warm. Do not skip this — first inference is slow.
 
-**Terminal 3 — keep free** for block 3.
+**Terminal 4 — keep free** for block 3.
 
 **Check the local port is yours.** The phone listens on 8080; the *laptop* side
 of the forward must be a port nothing else wants. 8080 is the worst offender on
@@ -94,7 +104,7 @@ move on. A 2B model missing once is on-thesis, not a failure.
 **1. Start the phone's server.** Tap the wifi-tethering icon in the app bar.
 Allow the iOS local-network prompt if it appears. The address banner appears.
 
-**2. Terminal 3 — add the phone to a real MCP client, live:**
+**2. Terminal 4 — add the phone to a real MCP client, live:**
 ```bash
 cd ~/Work/mcp_on_mobile_workshop
 iproxy 8765:8080 &
@@ -150,6 +160,7 @@ connection being made. `git log --oneline main` is the four steps in order.
 | `MCP endpoint not found` | something else owns the local port — `lsof -nP -iTCP:8765 -sTCP:LISTEN`, then forward through a different one |
 | `flutter run` hangs on launch | Xcode is open. Quit it. |
 | MCP connect hangs | 8-second timeout fires on its own; tap again |
+| The tunnel died | `ngrok http 3000` again, then rebuild the app with the new URL — there is no way around the rebuild |
 | Model invents a tool name | The session predates the connect — restart the app |
 | Everything on the phone dies | `./call-phone.sh` still proves block 3 from the terminal |
 
