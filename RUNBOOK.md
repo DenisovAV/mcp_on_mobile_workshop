@@ -111,11 +111,6 @@ Watch the wire pane: the arrows point **inward** for the first time all day.
 - the address changed three times today
 - no authentication anywhere in the spec
 
-**The tunnel:** mention, do not demo. `./expose-phone.sh` exists if someone
-asks — it worked this morning, public HTTPS, full handshake. One line:
-*"I did put it on the internet this morning. Then I asked who actually wants
-that."*
-
 **Land it:** the goal isn't a phone anyone can reach. It's your own agent
 reaching your own device — and that is one command away today.
 
