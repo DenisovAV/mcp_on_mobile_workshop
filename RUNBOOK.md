@@ -30,6 +30,15 @@ question so the model is warm. Do not skip this — first inference is slow.
 
 **Terminal 3 — keep free** for block 3.
 
+**Check the local port is yours.** The phone listens on 8080; the *laptop* side
+of the forward must be a port nothing else wants. 8080 is the worst offender on
+a dev machine — the Firebase Firestore emulator took it this morning and
+answered Claude Code with a 404, which reads as "endpoint not found", not as a
+collision. 8765 is the port on the slides:
+```bash
+lsof -nP -iTCP:8765 -sTCP:LISTEN   # must print nothing
+```
+
 **Screen:** phone mirrored beside the slides. The wire pane must be readable
 from the back row.
 
@@ -88,11 +97,11 @@ Allow the iOS local-network prompt if it appears. The address banner appears.
 **2. Terminal 3 — add the phone to a real MCP client, live:**
 ```bash
 cd ~/Work/mcp_on_mobile_workshop
-iproxy 8080:8080 &
-claude mcp add --transport http phone http://127.0.0.1:8080/mcp
+iproxy 8765:8080 &
+claude mcp add --transport http phone http://127.0.0.1:8765/mcp
 claude mcp list
 ```
-`phone: http://127.0.0.1:8080/mcp (HTTP) - ✔ Connected`, sitting in the same
+`phone: http://127.0.0.1:8765/mcp (HTTP) - ✔ Connected`, sitting in the same
 list as Sentry and MongoDB. **Let that sit on screen.**
 
 **3. Ask a real client to call it.** New `claude` session in that directory:
@@ -137,7 +146,8 @@ connection being made. `git log --oneline main` is the four steps in order.
 
 | If | Then |
 |---|---|
-| Phone server unreachable | `curl localhost:8080/health`; restart `iproxy 8080:8080` |
+| Phone server unreachable | `curl localhost:8765/health`; restart `iproxy 8765:8080` |
+| `MCP endpoint not found` | something else owns the local port — `lsof -nP -iTCP:8765 -sTCP:LISTEN`, then forward through a different one |
 | `flutter run` hangs on launch | Xcode is open. Quit it. |
 | MCP connect hangs | 8-second timeout fires on its own; tap again |
 | Model invents a tool name | The session predates the connect — restart the app |
