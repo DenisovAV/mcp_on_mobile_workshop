@@ -94,6 +94,9 @@ function similar(a: string, b: string): number {
  * ("Movile"), drop words, or paraphrase — an exact substring test rejects all
  * three, so score token-by-token with fuzzy comparison instead.
  */
+const dayWord = (n: number) =>
+  n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+
 function bestMatch(query: string) {
   const qs = tokens(query);
   if (!qs.length) return undefined;
@@ -172,7 +175,12 @@ function buildServer(): McpServer {
               `Title: ${hit.title}`,
               `Speaker: ${hit.speaker}`,
               `Room: ${hit.room}`,
-              `Starts at: ${hit.startsAt}`,
+              // Deliberately NOT the ISO timestamp. The device's calendar tool
+              // accepts either an ISO begin_time or day_offset+hour, and if
+              // begin_time is present but even slightly malformed it errors out
+              // instead of falling back. Show the model no ISO string and it
+              // cannot reach for the fragile form.
+              `Starts: ${dayWord(dayOffset)} at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
               `day_offset: ${dayOffset}`,
               `hour: ${hour}`,
               `minute: ${minute}`,
