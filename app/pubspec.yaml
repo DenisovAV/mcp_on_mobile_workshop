@@ -1,0 +1,35 @@
+name: mcp_on_mobile_workshop_app
+description: "Starter app for the MCP on Mobile workshop — MCP Dev Summit Seoul 2026."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # The model runtime and the agent layer, from pub.dev — no path deps, no
+  # forks. Everything in this workshop is built out of published packages.
+  flutter_gemma: ^1.5.2
+  flutter_gemma_agent: ^0.1.0
+  flutter_gemma_litertlm: ^1.3.1
+
+  # Wrapped by LoggingHttpClient so every JSON-RPC frame reaches the wire pane.
+  http: ^1.2.0
+
+dependency_overrides:
+  # path_provider_android 2.3.x pulls jni + jni_flutter, and jni_flutter 1.0.1
+  # does not compile against jni 1.0.1 ('JObject' isn't a type). Its Dart code
+  # lands in the kernel snapshot on every platform, so it breaks the iOS build
+  # too. 2.2.17 is the last release before the jni dependency.
+  path_provider_android: 2.2.17
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
