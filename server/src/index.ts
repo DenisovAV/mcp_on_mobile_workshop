@@ -703,9 +703,13 @@ function buildServer(): McpServer {
       // about. The count of what was dropped is stated rather than hidden.
       const LIMIT = 8;
       const now = Date.now();
-      const ahead = SESSIONS.filter((s) => Date.parse(s.startsAt) >= now).sort(
-        (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
-      );
+      // Registration, the coat check and the breaks carry no speaker. They are
+      // real entries on the programme and find_session still returns them by
+      // name — but in a browse list eight items long they would spend three
+      // slots answering a question nobody asked.
+      const ahead = SESSIONS.filter(
+        (s) => s.speaker && Date.parse(s.startsAt) >= now,
+      ).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
       const upcoming = ahead.length ? ahead : SESSIONS;
       const shown = upcoming.slice(0, LIMIT);
       const hidden = upcoming.length - shown.length;
