@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_gemma/flutter_gemma.dart' show InferenceModel;
 import 'package:flutter_gemma_agent/flutter_gemma_agent.dart';
 
+import 'mcp.dart';
 import 'model.dart';
 import 'wire/wire_log.dart';
 import 'wire/wire_pane.dart';
@@ -36,8 +38,17 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   /// indistinguishable.
   final SkillRegistry registry = SkillRegistry();
 
+  /// The remote MCP server. Override at launch:
+  /// `--dart-define=MCP_URL=http://<your-ip>:3000/mcp`
+  static const String mcpUrl = String.fromEnvironment(
+    'MCP_URL',
+    defaultValue: 'http://localhost:3000/mcp',
+  );
+
   AgentSession? session;
 
+  /// Kept so the session can be rebuilt when the skill list changes.
+  InferenceModel? _model;
   String status = '';
   bool busy = false;
 
@@ -51,6 +62,7 @@ class WorkshopScreenState extends State<WorkshopScreen> {
   @override
   void dispose() {
     session?.close();
+    closeMcpClients();
     wireLog.dispose();
     super.dispose();
   }
@@ -95,6 +107,7 @@ class WorkshopScreenState extends State<WorkshopScreen> {
       );
       registry.add(parseSkillMd(md), selected: true);
 
+      _model = model;
       final built = await AgentSession.fromModel(model, registry: registry);
       if (!mounted) {
         await built.close();
@@ -114,10 +127,51 @@ class WorkshopScreenState extends State<WorkshopScreen> {
     }
   }
 
-  /// Step 3 fills this in: dial out to a remote MCP server and merge its tools
-  /// into the same registry the local skill sits in.
+  /// Step 3: connect the remote server and merge its tools into the same
+  /// registry the local skill already sits in.
   Future<void> connectMcp() async {
-    say('Step 3 wires this up: connect a remote MCP server.');
+    if (mcpBusy) return; // a double tap would open a second server session
+    if (session == null) {
+      // Not just tidiness: the tool list is baked into the system prompt when
+      // the session is built, so connecting first would put the handshake on
+      // the wire before there is anything that could read the result.
+      say('Start the agent first — the tool list is baked into the session.');
+      return;
+    }
+    setState(() => mcpBusy = true);
+    say('Connecting to $mcpUrl…');
+    try {
+      final remote = await connectMcpServer(mcpUrl, wireLog);
+      registry.addAll(remote, selected: true);
+
+      // The skill list is baked into the system prompt when the session is
+      // built (AgentSession.fromModel calls registry.discoveryString() once).
+      // Tools added afterwards are invisible to the model — it knows the
+      // `run_mcp` verb exists and will invent a plausible tool name for it.
+      // So the session has to be rebuilt against the new list.
+      final model = _model;
+      if (model != null) {
+        final rebuilt = await AgentSession.fromModel(model, registry: registry);
+        final old = session;
+        if (!mounted) {
+          await rebuilt.close();
+          return;
+        }
+        setState(() => session = rebuilt);
+        await old?.close();
+      }
+
+      if (!mounted) return;
+      setState(() => mcpConnected = true);
+      say(
+        '${remote.length} remote tools now in the same list: '
+        '${remote.map((s) => s.name).join(', ')}',
+      );
+    } catch (e) {
+      say('MCP connect failed: $e');
+    } finally {
+      if (mounted) setState(() => mcpBusy = false);
+    }
   }
 
   /// Step 4 fills this in: bind an HTTP server on this device so a laptop can

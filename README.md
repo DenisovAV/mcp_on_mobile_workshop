@@ -1,34 +1,50 @@
-# Step 2 — connect the model
+# Step 3 — connect a remote MCP server
 
-The agent now runs on the device. The wire pane is still empty, and that is the
-point of this step.
+Now half the tool list lives somewhere else, and the model cannot tell.
 
 ```bash
-cd app && flutter run
+cd server && npm install && npm start        # :3000, POST /mcp
 ```
 
-**Start agent** → the model loads → ask:
+```bash
+cd app
+flutter run --dart-define=MCP_URL=http://$(ipconfig getifaddr en0):3000/mcp
+```
 
-> Add lunch tomorrow at noon to my calendar
+`en0` is Wi-Fi on a Mac. If that prints nothing, find the live interface with
+`ifconfig | grep "inet " | grep -v 127.0.0.1`. On a conference network, guest
+Wi-Fi usually blocks client-to-client traffic — tunnel out with `ngrok http
+3000` and use the https URL instead.
 
-The system calendar editor opens. **Look at the wire pane: nothing.** An
-in-process tool call never crosses a transport, so there is nothing to record.
+**Start agent** → **Connect MCP**. Three frames appear in the wire pane:
+`initialize`, `notifications/initialized`, `tools/list`. Then ask:
+
+> When is the MCP on Mobile session?
+
+A `tools/call` envelope crosses the wire. Then ask for both at once:
+
+> Remind me about the MCP on Mobile session
+
+`run_mcp` for the time, `run_intent` for the calendar — and only the first one
+leaves a trace.
 
 ## What this step added
 
 | | |
 |---|---|
-| `lib/model.dart` | Gemma 4 E2B — 2.4 GB, apache-2.0. `maxTokens` never below 1024: every `.litertlm` bakes `kv_cache_max_len = 1024` and a smaller value underflows the native KV-cache resize. |
-| `assets/skills/create_calendar_event/SKILL.md` | one skill, as a markdown file with frontmatter — a flat `name: description` line for discovery, full instructions loaded only on demand |
-| `start()` | loads the model, parses the skill, builds the session |
+| `lib/mcp.dart` | `mcpToolAsSkill()` — **the exhibit.** No `McpTool → Skill` converter exists in the SDK or the agent package. The single flat list the model reads is not a property of the protocol; it is this function. |
+| `lib/bootstrap.dart` | `+ mcpExecutor` — one line. Without it the model can *discover* a remote tool but has no verb that runs one. |
+| `server/` | a stock MCP server, official TypeScript SDK, Streamable HTTP. Deliberately boring: nothing in it knows the client is a phone. |
+| `connectMcp()` | connects, merges the tools into the same registry — then **rebuilds the session** |
 
-The skill is named `create_calendar_event`, identical to the intent it fires.
-With a hyphenated name the model kept passing the *skill* name where the
-*intent* name belongs, and the executor rejected it.
+That rebuild is not optional. `AgentSession.fromModel` calls
+`registry.discoveryString()` once and bakes the result into the system prompt.
+Tools added afterwards are invisible: the model knows the `run_mcp` verb exists
+and will invent a plausible tool name to use it with.
 
 ## Next
 
-`git checkout step-3` — a tool that is not on this device.
+`git checkout step-4` — turn the arrows around.
 
 ## The branches
 
