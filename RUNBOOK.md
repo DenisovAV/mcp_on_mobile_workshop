@@ -109,7 +109,9 @@ Watch the wire pane: the arrows point **inward** for the first time all day.
 - only over this cable — Wi-Fi failed this morning; the phone got 10.137.x
   while the laptop sat on 192.168.35.x, and venue guest networks isolate clients
 - the address changed three times today
-- no authentication anywhere in the spec
+- authentication exists in the spec (OAuth 2.1, RFC 9728) but it is written for
+  a deployed service with a stable HTTPS origin — a phone cannot publish
+  `.well-known/oauth-protected-resource`, so in practice: none
 
 **Land it:** the goal isn't a phone anyone can reach. It's your own agent
 reaching your own device — and that is one command away today.
